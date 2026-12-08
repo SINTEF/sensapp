@@ -143,6 +143,7 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
+          python -m mypy
           python -m pytest -m 'not integration'
           uv build
       - name: Smoke test wheel install

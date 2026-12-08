@@ -19,6 +19,7 @@ from ._models import (
     TimeSeries,
     TimestampLike,
     UploadSensorType,
+    as_sensor_type,
 )
 
 
@@ -30,7 +31,7 @@ def serialize_arrow_table(table: pa.Table | pa.RecordBatch) -> bytes:
     options = _stream_write_options()
     with ipc.new_stream(sink, table.schema, options=options) as writer:
         writer.write_table(table)
-    return sink.getvalue().to_pybytes()
+    return bytes(sink.getvalue().to_pybytes())
 
 
 def read_arrow_table(data: bytes) -> pa.Table:
@@ -71,10 +72,11 @@ def decode_single_time_series(data: bytes) -> TimeSeries:
     sensor_type = metadata.get("sensapp.sensor.type") or _first_scalar(
         table, "sensor_type"
     )
-    if sensor_type is None:
-        sensor_type = _infer_sensor_type_from_arrow(
-            compact_table.schema.field("value").type
-        )
+    sensor_type = (
+        _infer_sensor_type_from_arrow(compact_table.schema.field("value").type)
+        if sensor_type is None
+        else as_sensor_type(sensor_type)
+    )
 
     return TimeSeries(
         sensor_id=sensor_id or "",
@@ -84,7 +86,7 @@ def decode_single_time_series(data: bytes) -> TimeSeries:
         labels=_parse_labels_json(
             metadata.get("sensapp.sensor.labels") or _first_scalar(table, "labels")
         ),
-        frame=pl.from_arrow(compact_table),
+        frame=_to_polars(compact_table),
     )
 
 
@@ -280,6 +282,13 @@ def _coerce_location(value: Any) -> tuple[float, float]:
     )
 
 
+def _to_polars(table: pa.Table) -> pl.DataFrame:
+    frame = pl.from_arrow(table)
+    # An Arrow table always becomes a DataFrame, a Series comes from an Arrow array.
+    assert isinstance(frame, pl.DataFrame)
+    return frame
+
+
 def _stream_write_options() -> ipc.IpcWriteOptions:
     try:
         return ipc.IpcWriteOptions(compression="lz4")
@@ -292,9 +301,10 @@ def _extract_multi_series(table: pa.Table, sensor_id: str) -> TimeSeries:
     group = table.filter(mask)
 
     sensor_name = _first_scalar(group, "sensor_name") or sensor_id
-    sensor_type = _first_scalar(group, "sensor_type") or _first_scalar(group, "type")
-    if sensor_type is None:
+    type_name = _first_scalar(group, "sensor_type") or _first_scalar(group, "type")
+    if type_name is None:
         raise SensAppValidationError("query response is missing 'sensor_type'")
+    sensor_type = as_sensor_type(type_name)
 
     compact_table = _compact_multi_series_table(group, sensor_type)
     return TimeSeries(
@@ -303,7 +313,7 @@ def _extract_multi_series(table: pa.Table, sensor_id: str) -> TimeSeries:
         sensor_type=sensor_type,
         unit=_first_scalar(group, "unit"),
         labels=_parse_labels_json(_first_scalar(group, "labels")),
-        frame=pl.from_arrow(compact_table),
+        frame=_to_polars(compact_table),
     )
 
 

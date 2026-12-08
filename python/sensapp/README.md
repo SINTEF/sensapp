@@ -171,5 +171,6 @@ See `examples/maintenance.py` and [docs/PYTHON_SDK.md](../../docs/PYTHON_SDK.md#
 cd python/sensapp
 uv run ruff check .
 uv run ruff format --check .
+uv run mypy
 uv run pytest
 ```

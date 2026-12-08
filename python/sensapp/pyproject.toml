@@ -34,10 +34,12 @@ pandas = [
   "pandas>=3,<4",
 ]
 dev = [
+  "mypy>=2.4,<3",
   "pandas>=3,<4",
+  "pandas-stubs>=3.1,<4",
   "pytest>=9,<10",
   "pytest-asyncio>=1,<2",
-  "ruff>=0.9,<1",
+  "ruff>=0.17,<1",
 ]
 
 [project.urls]
@@ -59,6 +61,15 @@ docstring-code-format = true
 
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "UP", "RUF"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+# PyArrow ships no type hints, and pyarrow-stubs follows PyArrow 20 only
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

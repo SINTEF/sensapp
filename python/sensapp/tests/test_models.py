@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
+from sensapp._exceptions import SensAppValidationError
 from sensapp._models import (
     MetricsCatalog,
     SeriesCatalog,
+    as_sensor_type,
     parse_metrics_catalog,
     parse_series_catalog,
 )
@@ -148,3 +152,9 @@ def test_parse_series_catalog_with_unit() -> None:
     catalog = parse_series_catalog(raw)
 
     assert catalog.series[0].unit == "hPa"
+
+
+def test_as_sensor_type_accepts_server_names_and_refuses_others() -> None:
+    assert as_sensor_type("float") == "float"
+    with pytest.raises(SensAppValidationError, match="unknown sensor type: 'Float'"):
+        as_sensor_type("Float")

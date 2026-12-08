@@ -153,7 +153,7 @@ class SensAppClient:
             data=body,
             headers={"content-type": _ARROW_CONTENT_TYPE},
         )
-        return response.text
+        return response.text or ""
 
     async def query(self, query: str) -> list[TimeSeries]:
         """Run a query and return all matching series."""
@@ -161,7 +161,7 @@ class SensAppClient:
             "/api/v1/query",
             params={"query": query, "format": "arrow"},
         )
-        return decode_query_time_series(response.content)
+        return decode_query_time_series(response.content or b"")
 
     async def query_one(self, query: str) -> TimeSeries:
         """Run a query that must resolve to exactly one series."""
@@ -238,7 +238,7 @@ class SensAppClient:
             "simplify_high_quality": simplify_high_quality,
         }
         response = await self._get(f"/series/{series_uuid}", params=params)
-        return decode_single_time_series(response.content)
+        return decode_single_time_series(response.content or b"")
 
     async def last_sample(
         self,
@@ -310,7 +310,7 @@ class SensAppClient:
             self._retry,
         )
         _check_response(response)
-        return response  # type: ignore[return-value]
+        return response
 
     async def _post(
         self,
@@ -340,7 +340,7 @@ class SensAppClient:
             self._retry if retry else NO_RETRY,
         )
         _check_response(response)
-        return response  # type: ignore[return-value]
+        return response
 
     async def _delete(
         self,
@@ -366,7 +366,7 @@ class SensAppClient:
             retry_unfinished=False,
         )
         _check_response(response)
-        return response  # type: ignore[return-value]
+        return response
 
     def _auth_headers(self) -> dict[str, str]:
         if self._token:
@@ -394,11 +394,14 @@ def _clean_params(params: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _check_response(resp: niquests.Response) -> None:
-    if resp.status_code < 400:
+    status_code = resp.status_code
+    if status_code is None:
+        raise SensAppHTTPError(status_code=0, message="response without a status code")
+    if status_code < 400:
         return
 
     details: dict[str, Any] | None = None
-    message = resp.text or f"HTTP {resp.status_code}"
+    message = resp.text or f"HTTP {status_code}"
     try:
         payload = resp.json()
     except ValueError, json.JSONDecodeError:
@@ -413,7 +416,7 @@ def _check_response(resp: niquests.Response) -> None:
             message = str(payload)
 
     raise SensAppHTTPError(
-        status_code=resp.status_code,
+        status_code=status_code,
         message=message,
         details=details,
     )
