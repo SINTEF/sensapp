@@ -110,6 +110,32 @@ async def _count(client: SensAppClient, name: str) -> int:
 
 
 @pytest.mark.integration
+async def test_live_query_window_buckets_start_at_start(live_server_url: str) -> None:
+    def day(n: int, hour: int = 0) -> datetime:
+        return datetime(2025, 1, n, hour, tzinfo=UTC)
+
+    name = f"sdk-window-{uuid4().hex}"
+    async with SensAppClient(live_server_url) as client:
+        await client.publish(
+            name,
+            [
+                SamplePoint(day(1, 6), 1.0),
+                SamplePoint(day(1, 18), 10.0),
+                SamplePoint(day(2, 12), 100.0),
+                SamplePoint(day(5), 1000.0),
+            ],
+        )
+        series = await client.query_one(
+            f'sum({{__name__="{name}"}})', start=day(1), end=day(3), step="1d"
+        )
+
+    assert series.rows == [
+        {"timestamp": day(1), "value": 11.0},
+        {"timestamp": day(2), "value": 100.0},
+    ]
+
+
+@pytest.mark.integration
 async def test_live_last_sample_and_availability(live_server_url: str) -> None:
     now = datetime.now(UTC).replace(microsecond=0)
 

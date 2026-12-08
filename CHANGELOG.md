@@ -3,6 +3,36 @@
 SensApp is pre-production: breaking changes happen between minor versions and are listed first.
 Releases are published from a `vX.Y.Z` tag, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## 0.5.1
+
+Label-based queries over any window, a more complete Python SDK, and refreshed dependencies. No breaking change.
+
+### Added
+
+- **`start` and `end` on `GET /api/v1/query`**, as Prometheus's `query_range` has them. `end` defaults to now,
+  and `start` to `end` minus the range of the selector (one hour without one). Aggregation buckets start at
+  `start`: `?query=sum by (room) (energy)&start=2025-01-01&end=2025-02-01&step=1d` gives daily sums from
+  midnight UTC, like `GET /series/{uuid}` with a `step`. Before, the window always ended at the time of the
+  request and the buckets started at its second. A range in the selector together with `start` is a `400`,
+  as both set the start of the window.
+- Python SDK: `query()` and `query_one()` take `start`, `end` and `step`; `last_sample()`, `availability()`,
+  and an `admin` namespace for `vacuum()`, `delete_series()`, `delete_samples()` and `create_token()`.
+
+### Changed and fixed
+
+- Python SDK: a time without a time zone is refused instead of read as UTC; deletes are not retried after a
+  `504` or a timeout, and `create_token()` is never retried; `last_sample()` returns a blob as `bytes`. The SDK
+  is type-checked with mypy in strict mode in CI, and a sensor type it does not know is an error.
+- Dependencies: Rust (geo 0.34, prometheus-client 0.26, sqlx 0.9.1, arrow 60.2), the frontend (vite 8.4,
+  eslint 10.16, typescript-eslint 8.75, @testing-library/jest-dom 8), and the Python SDK (polars 2.2,
+  pandas 3.1.2). The frontend stays on TypeScript 6.0, typescript-eslint does not support 7 yet.
+- `cargo audit` runs without an ignore: sqlx 0.9.1 bundles SQLite 3.54, fixed for RUSTSEC-2026-0459, and geo
+  0.34 no longer pulls the `heapless` crate with nine advisories. `chrono` is reported unmaintained; Arrow
+  depends on it.
+- `npm audit` runs clean: `cross-spawn` is overridden to 7.1.2 (three critical advisories, Windows only, in
+  the tooling that generates the frontend's API client).
+- CI: GitHub Actions are locked by commit, container images pinned by digest, and the zizmor findings fixed.
+
 ## 0.5.0
 
 The result of a full review of the logic and the safety of SensApp. Read [docs/UPGRADING.md](docs/UPGRADING.md)

@@ -342,7 +342,7 @@ fn sensor_type_name(sensor_type: SensorType) -> &'static str {
     }
 }
 
-fn parse_optional_time_bounds(
+pub(crate) fn parse_optional_time_bounds(
     start: Option<&String>,
     end: Option<&String>,
 ) -> Result<(Option<SensAppDateTime>, Option<SensAppDateTime>), AppError> {

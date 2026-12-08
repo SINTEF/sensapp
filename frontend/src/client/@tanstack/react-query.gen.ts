@@ -169,6 +169,75 @@ export const simplePromqlQueryOptions = (options: Options<SimplePromqlQueryData>
     queryKey: simplePromqlQueryQueryKey(options)
 });
 
+const createInfiniteParams = <K extends Pick<QueryKey<Options>[0], 'body' | 'headers' | 'path' | 'query'>>(queryKey: QueryKey<Options>, page: K) => {
+    const params = { ...queryKey[0] };
+    if (page.body) {
+        params.body = {
+            ...queryKey[0].body as any,
+            ...page.body as any
+        };
+    }
+    if (page.headers) {
+        params.headers = {
+            ...queryKey[0].headers,
+            ...page.headers
+        };
+    }
+    if (page.path) {
+        params.path = {
+            ...queryKey[0].path as any,
+            ...page.path as any
+        };
+    }
+    if (page.query) {
+        params.query = {
+            ...queryKey[0].query as any,
+            ...page.query as any
+        };
+    }
+    return params as unknown as typeof page;
+};
+
+export const simplePromqlQueryInfiniteQueryKey = (options: Options<SimplePromqlQueryData>): QueryKey<Options<SimplePromqlQueryData>> => createQueryKey('simplePromqlQuery', options, true);
+
+/**
+ * Simple PromQL query endpoint.
+ *
+ * Parses a PromQL expression and returns matching time series data.
+ * Only simple selectors (VectorSelector and MatrixSelector) are supported.
+ *
+ * # Examples
+ *
+ * - Simple metric: `GET /api/v1/query?query=my_metric`
+ * - With labels: `GET /api/v1/query?query=my_metric{env="prod"}`
+ * - Range query: `GET /api/v1/query?query=my_metric[5m]`
+ * - With format: `GET /api/v1/query?query=my_metric&format=csv`
+ */
+export const simplePromqlQueryInfiniteOptions = (options: Options<SimplePromqlQueryData>) => {
+    const opts = infiniteQueryOptions<unknown, DefaultError, InfiniteData<unknown>, QueryKey<Options<SimplePromqlQueryData>>, string | Pick<QueryKey<Options<SimplePromqlQueryData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<SimplePromqlQueryData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    start: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await simplePromqlQuery({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: simplePromqlQueryInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
 /**
  * InfluxDB Compatible Write API.
  *
@@ -343,35 +412,6 @@ export const getSeriesDataOptions = (options: Options<GetSeriesDataData>) => que
     },
     queryKey: getSeriesDataQueryKey(options)
 });
-
-const createInfiniteParams = <K extends Pick<QueryKey<Options>[0], 'body' | 'headers' | 'path' | 'query'>>(queryKey: QueryKey<Options>, page: K) => {
-    const params = { ...queryKey[0] };
-    if (page.body) {
-        params.body = {
-            ...queryKey[0].body as any,
-            ...page.body as any
-        };
-    }
-    if (page.headers) {
-        params.headers = {
-            ...queryKey[0].headers,
-            ...page.headers
-        };
-    }
-    if (page.path) {
-        params.path = {
-            ...queryKey[0].path as any,
-            ...page.path as any
-        };
-    }
-    if (page.query) {
-        params.query = {
-            ...queryKey[0].query as any,
-            ...page.query as any
-        };
-    }
-    return params as unknown as typeof page;
-};
 
 export const getSeriesDataInfiniteQueryKey = (options: Options<GetSeriesDataData>): QueryKey<Options<GetSeriesDataData>> => createQueryKey('getSeriesData', options, true);
 

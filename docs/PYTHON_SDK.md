@@ -18,6 +18,7 @@ cd python/sensapp
 uv pip install -e '.[dev]'
 uv run ruff check .
 uv run ruff format --check .
+uv run mypy
 uv run pytest
 ```
 
@@ -56,7 +57,7 @@ The backend currently exposes two Arrow layouts:
 
 The client keeps upload Arrow explicit and hides download wire-format details behind a compact API.
 
-Use `query()` when you expect multiple series and `query_one()` when you expect exactly one.
+Use `query()` when you expect multiple series and `query_one()` when you expect exactly one. Both take `start`, `end` and `step`: `query("sum by (room) (energy)", start=..., end=..., step="1d")` gives one series per room with daily buckets from `start`.
 
 The package also exposes `__version__` and includes runnable examples in `python/sensapp/examples/`.
 
@@ -156,11 +157,13 @@ That keeps the path to a future PyPI release straightforward.
 
 ## Quality checks
 
-The SDK now uses Ruff for both linting and formatting. The intended local loop is:
+The SDK uses Ruff for linting and formatting, and mypy in strict mode for the types it ships
+(`py.typed`). The intended local loop is:
 
 ```bash
 cd python/sensapp
 uv run ruff check .
 uv run ruff format .
+uv run mypy
 uv run pytest
 ```

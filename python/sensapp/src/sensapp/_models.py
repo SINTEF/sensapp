@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeIs, get_args, overload
 from urllib.parse import parse_qs, urlparse
 
 import polars as pl
@@ -24,6 +24,20 @@ type SensorType = Literal[
     "location",
     "json",
 ]
+
+_SENSOR_TYPES: frozenset[str] = frozenset(get_args(SensorType.__value__))
+
+
+def as_sensor_type(value: str) -> SensorType:
+    """Check a sensor type name sent by the server."""
+    if not _is_sensor_type(value):
+        raise SensAppValidationError(f"unknown sensor type: {value!r}")
+    return value
+
+
+def _is_sensor_type(value: str) -> TypeIs[SensorType]:
+    return value in _SENSOR_TYPES
+
 
 type UploadSensorType = Literal[
     "boolean",
@@ -336,7 +350,7 @@ def _parse_sample_value(sensor_type: str, value: Any) -> Any:
 
 
 def parse_last_sample(data: dict[str, Any]) -> LastSample:
-    sensor_type = data["sensor_type"]
+    sensor_type = as_sensor_type(data["sensor_type"])
     return LastSample(
         series_uuid=data["series_uuid"],
         sensor_name=data["sensor_name"],

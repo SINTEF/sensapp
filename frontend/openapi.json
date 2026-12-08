@@ -240,7 +240,7 @@
       "name": "Apache-2.0"
     },
     "title": "sensapp",
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -572,9 +572,27 @@
             }
           },
           {
-            "description": "Bucket width for aggregation queries, using Prometheus duration syntax (e.g., '5m'). Without it, the whole window is one bucket",
+            "description": "Bucket width for aggregation queries, using Prometheus duration syntax (e.g., '5m'). Without it, the whole window is one bucket. Buckets start at the start of the window",
             "in": "query",
             "name": "step",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start of the window in ISO 8601 format (e.g., '2025-01-01', midnight UTC). Defaults to 'end' minus the range of the selector, or one hour without a range. Refused together with a range like [5m]",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the window in ISO 8601 format, inclusive. Defaults to now",
+            "in": "query",
+            "name": "end",
             "required": false,
             "schema": {
               "type": "string"

@@ -105,19 +105,21 @@ def is_retryable_error(error: BaseException, *, retry_unfinished: bool = True) -
     )
 
 
-def _give_up(error: BaseException | None, response: Any) -> Any:
+def _give_up[R](error: BaseException | None, response: R | None) -> R:
     """End the retries: raise the last exception, or return the last response."""
     if error is not None:
         raise error
+    # Without an exception, the last attempt returned a response.
+    assert response is not None
     return response
 
 
-async def send_with_retry(
-    send: Callable[[], Awaitable[Any]],
+async def send_with_retry[R](
+    send: Callable[[], Awaitable[R]],
     policy: RetryPolicy,
     *,
     retry_unfinished: bool = True,
-) -> Any:
+) -> R:
     """Call `send` until it succeeds, fails for good, or the policy gives up.
 
     Giving up returns the last response, so that the caller reports the server's own
@@ -131,7 +133,7 @@ async def send_with_retry(
     while True:
         attempt += 1
         error: BaseException | None = None
-        response: Any = None
+        response: R | None = None
         try:
             response = await send()
         except Exception as caught:

@@ -7,6 +7,11 @@
 //! Supported expressions:
 //! - `VectorSelector` (last hour): `my_metric{label="value"}`
 //! - `MatrixSelector` (given window): `my_metric{label="value"}[5m]`
+//! - The `start` and `end` query parameters choose the window instead, like Prometheus's
+//!   `query_range`: `end` defaults to now, and `start` to `end` minus the selector's range
+//!   (one hour without a range). A range and `start` together are refused, both set the start.
+//!   Aggregation buckets start at the start of the window, so `start=2025-01-01&step=1d`
+//!   gives buckets from midnight UTC.
 //! - A cross-series aggregation of either selector, optionally grouped:
 //!   `avg by (room) (temperature[24h])`. Operators: `sum`, `avg`, `min`, `max`, `count`.
 //!   The `step` query parameter sets the time bucket width; without it the whole window is a
@@ -19,6 +24,7 @@ use crate::datamodel::SensAppDateTime;
 use crate::exporters::{ArrowConverter, CsvConverter, JsonlConverter, SenMLConverter};
 use crate::http::app_error::AppError;
 use crate::http::crud::ExportFormat;
+use crate::http::crud::parse_optional_time_bounds;
 use crate::http::crud::promql_duration;
 use crate::http::state::HttpServerState;
 use crate::storage::Aggregation;
@@ -43,6 +49,10 @@ pub struct PromQLQuery {
     pub format: Option<String>,
     /// Time bucket width for aggregations, in Prometheus duration syntax (e.g. `5m`)
     pub step: Option<String>,
+    /// Start of the window, ISO 8601. Defaults to `end` minus the selector's range
+    pub start: Option<String>,
+    /// End of the window, ISO 8601. Defaults to now
+    pub end: Option<String>,
 }
 
 /// Convert PromQL LabelMatchOp to SensApp MatcherType
@@ -90,8 +100,8 @@ fn extract_matchers_from_vector_selector(
 #[derive(Debug)]
 pub(crate) struct ParsedQuery {
     matchers: Vec<LabelMatcher>,
-    start_time: Option<SensAppDateTime>,
-    end_time: Option<SensAppDateTime>,
+    /// The range of a matrix selector, `[5m]`, in milliseconds
+    range_ms: Option<i64>,
     aggregate: Option<AggregateSpec>,
 }
 
@@ -119,10 +129,9 @@ fn binary_operation_error_message(query: &str) -> String {
     format!("Binary operations (like +, -, *, /) are not supported. {SIMPLE_QUERY_HINT}")
 }
 
-/// Selectors read the last `window_ms` milliseconds
 fn selector_query(
     selector: &rusty_promql_parser::VectorSelector,
-    window_ms: i64,
+    range_ms: Option<i64>,
 ) -> Result<ParsedQuery, AppError> {
     if selector.offset.is_some() || selector.at.is_some() {
         return Err(AppError::bad_request(anyhow::anyhow!(
@@ -137,17 +146,41 @@ fn selector_query(
         )));
     }
 
-    let now = hifitime::Epoch::now().map_err(|e| {
-        AppError::internal_server_error(anyhow::anyhow!("Failed to get current time: {}", e))
-    })?;
-    let start_time = now - hifitime::Duration::from_milliseconds(window_ms as f64);
-
     Ok(ParsedQuery {
         matchers,
-        start_time: Some(start_time),
-        end_time: Some(now),
+        range_ms,
         aggregate: None,
     })
+}
+
+/// The window a query reads, from its `start` and `end` parameters and the selector's range
+fn query_window(
+    range_ms: Option<i64>,
+    start: Option<&String>,
+    end: Option<&String>,
+) -> Result<(SensAppDateTime, SensAppDateTime), AppError> {
+    let (start_time, end_time) = parse_optional_time_bounds(start, end)?;
+    if start_time.is_some() && range_ms.is_some() {
+        return Err(AppError::bad_request(anyhow::anyhow!(
+            "A range like [5m] and 'start' both set the start of the window: give one of them"
+        )));
+    }
+    let end_time = match end_time {
+        Some(end_time) => end_time,
+        None => hifitime::Epoch::now().map_err(|e| {
+            AppError::internal_server_error(anyhow::anyhow!("Failed to get current time: {}", e))
+        })?,
+    };
+    let start_time = start_time.unwrap_or_else(|| {
+        let range_ms = range_ms.unwrap_or(DEFAULT_LOOKBACK_MS);
+        end_time - hifitime::Duration::from_milliseconds(range_ms as f64)
+    });
+    if start_time > end_time {
+        return Err(AppError::bad_request(anyhow::anyhow!(
+            "'start' must be less than or equal to 'end'"
+        )));
+    }
+    Ok((start_time, end_time))
 }
 
 fn aggregate_spec(agg: &rusty_promql_parser::Aggregation) -> Result<AggregateSpec, AppError> {
@@ -178,10 +211,9 @@ fn aggregate_spec(agg: &rusty_promql_parser::Aggregation) -> Result<AggregateSpe
 /// Validate a parsed expression and extract what the storage layer needs
 fn parse_expr(ast: Expr, query: &str) -> Result<ParsedQuery, AppError> {
     match ast {
-        // Instant queries use a default lookback period
-        Expr::VectorSelector(selector) => selector_query(&selector, DEFAULT_LOOKBACK_MS),
+        Expr::VectorSelector(selector) => selector_query(&selector, None),
         Expr::MatrixSelector(selector) => {
-            selector_query(&selector.selector, selector.range_millis())
+            selector_query(&selector.selector, Some(selector.range_millis()))
         }
         Expr::Paren(inner) => parse_expr(*inner, query),
         Expr::Aggregation(agg) => {
@@ -258,7 +290,9 @@ pub(crate) fn parse_promql_query(query: &str) -> Result<ParsedQuery, AppError> {
     params(
         ("query" = String, Query, description = "PromQL query string (e.g., 'my_metric{label=\"value\"}' or 'my_metric[5m]')"),
         ("format" = Option<String>, Query, description = "Output format: senml (default), csv, jsonl, or arrow"),
-        ("step" = Option<String>, Query, description = "Bucket width for aggregation queries, using Prometheus duration syntax (e.g., '5m'). Without it, the whole window is one bucket")
+        ("step" = Option<String>, Query, description = "Bucket width for aggregation queries, using Prometheus duration syntax (e.g., '5m'). Without it, the whole window is one bucket. Buckets start at the start of the window"),
+        ("start" = Option<String>, Query, description = "Start of the window in ISO 8601 format (e.g., '2025-01-01', midnight UTC). Defaults to 'end' minus the range of the selector, or one hour without a range. Refused together with a range like [5m]"),
+        ("end" = Option<String>, Query, description = "End of the window in ISO 8601 format, inclusive. Defaults to now")
     ),
     responses(
         (status = 200, description = "Query results in requested format", body = Value),
@@ -279,6 +313,8 @@ pub async fn simple_promql_query(
 
     let result = async move {
         let parsed = parse_promql_query(&query.query)?;
+        let (start_time, end_time) =
+            query_window(parsed.range_ms, query.start.as_ref(), query.end.as_ref())?;
 
         let step_us =
             match query.step.as_deref() {
@@ -306,17 +342,13 @@ pub async fn simple_promql_query(
                     aggregation: spec.aggregation,
                     grouping: spec.grouping,
                     step_us,
-                    origin_us: parsed
-                        .start_time
-                        .as_ref()
-                        .map(datetime_to_micros)
-                        .unwrap_or(0),
+                    origin_us: datetime_to_micros(&start_time),
                 };
                 let (results, stats) = crate::http::limits::query_cross_series_bounded(
                     &state.storage,
                     &parsed.matchers,
-                    parsed.start_time,
-                    parsed.end_time,
+                    Some(start_time),
+                    Some(end_time),
                     &query,
                     state.max_query_samples,
                 )
@@ -327,8 +359,8 @@ pub async fn simple_promql_query(
                 let results = crate::http::limits::query_selector_bounded(
                     &state.storage,
                     &parsed.matchers,
-                    parsed.start_time,
-                    parsed.end_time,
+                    Some(start_time),
+                    Some(end_time),
                     false,
                     state.max_query_samples,
                 )
@@ -435,9 +467,8 @@ mod tests {
         assert!(result.is_ok());
         let parsed = result.unwrap();
         assert_eq!(parsed.matchers.len(), 1);
-        // Matrix selectors should have a time range
-        assert!(parsed.start_time.is_some());
-        assert!(parsed.end_time.is_some());
+        assert_eq!(parsed.range_ms, Some(5 * 60 * 1000));
+        assert_eq!(parse_promql_query("my_metric").unwrap().range_ms, None);
     }
 
     #[test]
@@ -464,7 +495,7 @@ mod tests {
             Some(Grouping::By(vec!["room".into(), "floor".into()]))
         );
         assert_eq!(parsed.matchers.len(), 2);
-        assert!(parsed.start_time.is_some());
+        assert_eq!(parsed.range_ms, Some(5 * 60 * 1000));
 
         let parsed = parse_promql_query("count without (id) ((temp))").unwrap();
         let spec = parsed.aggregate.unwrap();
@@ -475,6 +506,52 @@ mod tests {
             assert!(parse_promql_query(&format!("{op}(temp)")).is_ok());
         }
         assert!(parse_promql_query("temp").unwrap().aggregate.is_none());
+    }
+
+    fn time(value: &str) -> SensAppDateTime {
+        SensAppDateTime::from_gregorian_str(value).unwrap()
+    }
+
+    fn bad_request(result: Result<(SensAppDateTime, SensAppDateTime), AppError>) -> String {
+        match result {
+            Err(AppError::BadRequest(err)) => err.to_string(),
+            other => panic!("expected BadRequest, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_query_window() {
+        let start = "2025-01-01".to_string();
+        let end = "2025-02-01".to_string();
+        let hour_ms = Some(3_600_000);
+
+        // start and end set the window, whatever the default lookback
+        assert_eq!(
+            query_window(None, Some(&start), Some(&end)).unwrap(),
+            (time("2025-01-01"), time("2025-02-01"))
+        );
+        // Without start, the window ends at end and is the range long, or one hour
+        assert_eq!(
+            query_window(Some(86_400_000), None, Some(&end)).unwrap(),
+            (time("2025-01-31"), time("2025-02-01"))
+        );
+        assert_eq!(
+            query_window(None, None, Some(&end)).unwrap(),
+            (time("2025-01-31T23:00:00Z"), time("2025-02-01"))
+        );
+        // Without end, the window ends now
+        let (from, to) = query_window(None, Some(&start), None).unwrap();
+        assert_eq!(from, time("2025-01-01"));
+        assert!(to > time("2026-01-01"));
+        let (from, to) = query_window(hour_ms, None, None).unwrap();
+        assert_eq!(to - from, hifitime::Duration::from_hours(1.0));
+
+        assert!(bad_request(query_window(hour_ms, Some(&start), None)).contains("[5m]"));
+        assert!(bad_request(query_window(None, Some(&end), Some(&start))).contains("'start'"));
+        // start in the future and no end: the window would end before it starts
+        let future = "2999-01-01".to_string();
+        assert!(bad_request(query_window(None, Some(&future), None)).contains("'start'"));
+        assert!(bad_request(query_window(None, Some(&"yesterday".into()), None)).contains("start"));
     }
 
     #[test]
