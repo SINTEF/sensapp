@@ -155,17 +155,52 @@ class SensAppClient:
         )
         return response.text or ""
 
-    async def query(self, query: str) -> list[TimeSeries]:
-        """Run a query and return all matching series."""
+    async def query(
+        self,
+        query: str,
+        *,
+        start: datetime | str | None = None,
+        end: datetime | str | None = None,
+        step: str | None = None,
+    ) -> list[TimeSeries]:
+        """Run a PromQL query and return all matching series.
+
+        ``query`` is a selector (``'temperature{room="lab"}[1h]'``), optionally inside
+        ``sum``, ``avg``, ``min``, ``max`` or ``count``, grouped ``by`` or
+        ``without`` labels. ``end`` defaults to now, and ``start`` to ``end`` minus
+        the range of the selector (one hour without a range); a range and ``start``
+        together are refused. ``step`` (a Prometheus duration such as ``"1d"``) cuts
+        an aggregation in buckets that start at ``start``::
+
+            await client.query(
+                "sum by (room) (energy)",
+                start=datetime(2025, 1, 1, tzinfo=UTC),
+                end=datetime(2025, 2, 1, tzinfo=UTC),
+                step="1d",
+            )
+        """
         response = await self._get(
             "/api/v1/query",
-            params={"query": query, "format": "arrow"},
+            params={
+                "query": query,
+                "format": "arrow",
+                "start": format_time(start),
+                "end": format_time(end),
+                "step": step,
+            },
         )
         return decode_query_time_series(response.content or b"")
 
-    async def query_one(self, query: str) -> TimeSeries:
-        """Run a query that must resolve to exactly one series."""
-        series_list = await self.query(query)
+    async def query_one(
+        self,
+        query: str,
+        *,
+        start: datetime | str | None = None,
+        end: datetime | str | None = None,
+        step: str | None = None,
+    ) -> TimeSeries:
+        """Run a query that must resolve to exactly one series, see `query`."""
+        series_list = await self.query(query, start=start, end=end, step=step)
         if not series_list:
             raise ValueError(f"query returned no series: {query}")
         if len(series_list) != 1:

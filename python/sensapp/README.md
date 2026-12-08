@@ -116,6 +116,25 @@ async with SensAppClient() as client:
         print(item.to_pandas())
 ```
 
+`query()` also sums, averages, or counts series across labels. `start` and `end` choose
+the window (without them it is the range of the selector, up to now), and `step` cuts it
+in buckets that begin at `start`, so daily buckets fall on midnight UTC:
+
+```python
+from datetime import UTC, datetime
+
+async with SensAppClient() as client:
+    per_room = await client.query(
+        "sum by (room) (energy)",
+        start=datetime(2025, 1, 1, tzinfo=UTC),
+        end=datetime(2025, 2, 1, tzinfo=UTC),
+        step="1d",
+    )
+```
+
+A range in the selector (`energy[30d]`) and `start` both set the start of the window, so
+the server refuses them together.
+
 ## Typed DCAT catalogs
 
 ```python

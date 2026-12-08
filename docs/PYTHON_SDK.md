@@ -57,7 +57,7 @@ The backend currently exposes two Arrow layouts:
 
 The client keeps upload Arrow explicit and hides download wire-format details behind a compact API.
 
-Use `query()` when you expect multiple series and `query_one()` when you expect exactly one.
+Use `query()` when you expect multiple series and `query_one()` when you expect exactly one. Both take `start`, `end` and `step`: `query("sum by (room) (energy)", start=..., end=..., step="1d")` gives one series per room with daily buckets from `start`.
 
 The package also exposes `__version__` and includes runnable examples in `python/sensapp/examples/`.
 

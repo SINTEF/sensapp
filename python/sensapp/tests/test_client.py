@@ -13,7 +13,7 @@ from sensapp import (
     __version__,
     serialize_arrow_table,
 )
-from sensapp._exceptions import SensAppHTTPError
+from sensapp._exceptions import SensAppHTTPError, SensAppValidationError
 
 from .conftest import MockResponse
 
@@ -233,6 +233,39 @@ async def test_query_returns_compact_time_series() -> None:
     ]
     url = session.get.call_args[0][0]
     assert "/api/v1/query" in url
+
+
+async def test_query_sends_window_and_step() -> None:
+    client, session = _mock_client()
+    session.get.return_value = MockResponse.bytes_ok(
+        serialize_arrow_table(_arrow_response_table())
+    )
+
+    await client.query_one(
+        "sum by (room) (energy)",
+        start=datetime(2025, 1, 1, tzinfo=UTC),
+        end="2025-02-01T00:00:00Z",
+        step="1d",
+    )
+    await client.query("energy[1h]")
+
+    first, second = session.get.call_args_list
+    assert first[1]["params"] == {
+        "query": "sum by (room) (energy)",
+        "format": "arrow",
+        "start": "2025-01-01T00:00:00+00:00",
+        "end": "2025-02-01T00:00:00Z",
+        "step": "1d",
+    }
+    assert second[1]["params"] == {"query": "energy[1h]", "format": "arrow"}
+
+
+async def test_query_refuses_a_naive_start() -> None:
+    client, session = _mock_client()
+
+    with pytest.raises(SensAppValidationError):
+        await client.query("energy", start=datetime(2025, 1, 1))
+    session.get.assert_not_called()
 
 
 async def test_query_returns_multiple_series() -> None:
