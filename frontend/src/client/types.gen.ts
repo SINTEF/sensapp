@@ -294,9 +294,17 @@ export type SimplePromqlQueryData = {
          */
         format?: string;
         /**
-         * Bucket width for aggregation queries, using Prometheus duration syntax (e.g., '5m'). Without it, the whole window is one bucket
+         * Bucket width for aggregation queries, using Prometheus duration syntax (e.g., '5m'). Without it, the whole window is one bucket. Buckets start at the start of the window
          */
         step?: string;
+        /**
+         * Start of the window in ISO 8601 format (e.g., '2025-01-01', midnight UTC). Defaults to 'end' minus the range of the selector, or one hour without a range. Refused together with a range like [5m]
+         */
+        start?: string;
+        /**
+         * End of the window in ISO 8601 format, inclusive. Defaults to now
+         */
+        end?: string;
     };
     url: '/api/v1/query';
 };
@@ -525,7 +533,7 @@ export type PublishSensorsDataError = PublishSensorsDataErrors[keyof PublishSens
 
 export type PublishSensorsDataResponses = {
     /**
-     * Data ingested successfully
+     * Data ingested successfully. `X-SensApp-Skipped-Samples` is the number of cells that held no reading (a null, a NaN, an empty or `NA` CSV cell) and were skipped, 0 when none
      */
     200: string;
 };

@@ -882,13 +882,16 @@ async fn cross_series_app() -> Result<(TestDb, Router)> {
 
 /// Run a query expression and return the JSONL lines
 async fn jsonl_query(app: &Router, expr: &str, step: Option<&str>) -> Result<Vec<Value>> {
-    let mut uri = format!(
-        "/api/v1/query?format=jsonl&query={}",
+    let params = step.map(|step| format!("&step={step}")).unwrap_or_default();
+    jsonl_query_with(app, expr, &params).await
+}
+
+/// Run a query expression with more query parameters (`&step=…`) and return the JSONL lines
+async fn jsonl_query_with(app: &Router, expr: &str, params: &str) -> Result<Vec<Value>> {
+    let uri = format!(
+        "/api/v1/query?format=jsonl&query={}{params}",
         urlencoding::encode(expr)
     );
-    if let Some(step) = step {
-        uri.push_str(&format!("&step={step}"));
-    }
     let request = Request::builder()
         .method("GET")
         .uri(uri)
@@ -986,6 +989,9 @@ async fn test_simple_promql_aggregation_errors() -> Result<()> {
     for query in [
         "query=cross_temp&step=5m",
         "query=avg(cross_temp)&step=nonsense",
+        "query=avg(cross_temp[1h])&start=2025-01-01",
+        "query=avg(cross_temp)&start=2025-02-01&end=2025-01-01",
+        "query=avg(cross_temp)&end=nonsense",
         "query=topk(2,%20cross_temp)",
         "query=sum(rate(cross_temp[5m]))",
         "query=avg(cross_temp)%20*%202",
@@ -1116,6 +1122,126 @@ async fn test_simple_promql_aggregation_all_formats() -> Result<()> {
             assert!(String::from_utf8_lossy(&body).contains("avg(cross_temp)"));
         }
     }
+
+    Ok(())
+}
+
+fn float_samples_at(samples: &[(&str, f64)]) -> TypedSamples {
+    TypedSamples::Float(
+        samples
+            .iter()
+            .map(|(datetime, value)| Sample {
+                datetime: hifitime::Epoch::from_gregorian_str(datetime).unwrap(),
+                value: *value,
+            })
+            .collect(),
+    )
+}
+
+/// (bucket start, value) of each line of a group
+fn buckets_for_room(lines: &[Value], room: &str) -> Vec<(hifitime::Epoch, f64)> {
+    lines
+        .iter()
+        .filter(|line| line["labels"]["room"] == room)
+        .map(|line| {
+            let timestamp = line["timestamp"].as_str().expect("timestamp");
+            (
+                hifitime::Epoch::from_gregorian_str(timestamp).unwrap(),
+                line["value"].as_f64().expect("numeric value"),
+            )
+        })
+        .collect()
+}
+
+/// `start` and `end` read a historical window, and the buckets start at `start`: daily buckets
+/// fall on midnight UTC, whatever the time of the request
+#[tokio::test]
+#[serial]
+async fn test_simple_promql_start_end_align_buckets() -> Result<()> {
+    ensure_config();
+    let test_db = TestDb::new().await?;
+    let storage = test_db.storage();
+    let sensor = |room: &str| {
+        create_sensor_with_labels(
+            "history_temp",
+            SensorType::Float,
+            vec![("room".to_string(), room.to_string())],
+        )
+    };
+    publish_test_sensors(
+        &storage,
+        vec![
+            (
+                sensor("a"),
+                float_samples_at(&[
+                    ("2025-01-01T06:00:00Z", 1.0),
+                    ("2025-01-02T23:59:59Z", 2.0),
+                    // After the end of the window
+                    ("2025-01-03T12:00:00Z", 1000.0),
+                ]),
+            ),
+            (
+                sensor("a"),
+                float_samples_at(&[("2025-01-01T18:00:00Z", 10.0)]),
+            ),
+            // On the boundary of the second day
+            (
+                sensor("b"),
+                float_samples_at(&[("2025-01-02T00:00:00Z", 100.0)]),
+            ),
+        ],
+    )
+    .await?;
+    let app = create_test_app(storage).await;
+    let day = |date: &str| hifitime::Epoch::from_gregorian_str(date).unwrap();
+
+    let lines = jsonl_query_with(
+        &app,
+        "sum by (room) (history_temp)",
+        "&start=2025-01-01&end=2025-01-03&step=1d",
+    )
+    .await?;
+    assert_eq!(
+        buckets_for_room(&lines, "a"),
+        vec![(day("2025-01-01"), 11.0), (day("2025-01-02"), 2.0)]
+    );
+    assert_eq!(
+        buckets_for_room(&lines, "b"),
+        vec![(day("2025-01-02"), 100.0)]
+    );
+
+    // A range ends at `end`, and the buckets start where the range starts
+    let lines = jsonl_query_with(
+        &app,
+        "sum by (room) (history_temp[1d])",
+        "&end=2025-01-02&step=12h",
+    )
+    .await?;
+    assert_eq!(
+        buckets_for_room(&lines, "a"),
+        vec![
+            (day("2025-01-01"), 1.0),
+            (day("2025-01-01T12:00:00Z"), 10.0)
+        ]
+    );
+    assert_eq!(
+        buckets_for_room(&lines, "b"),
+        vec![(day("2025-01-02"), 100.0)]
+    );
+
+    // A selector without aggregation reads the window too
+    let lines = jsonl_query_with(
+        &app,
+        r#"history_temp{room="a"}"#,
+        "&start=2025-01-01T12:00:00Z&end=2025-01-03",
+    )
+    .await?;
+    let mut values: Vec<f64> = lines
+        .iter()
+        .filter_map(|line| line["value"].as_f64())
+        .collect();
+    values.sort_by(f64::total_cmp);
+    assert_eq!(values, vec![2.0, 10.0]);
 
     Ok(())
 }
