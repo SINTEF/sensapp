@@ -28,4 +28,21 @@ aggregation must therefore be done in SQL, not by this fallback.
 ## Progress
 
 - [x] Step 1: typed error, 400, router test (fails with 500 on 0.5.1). SQLite and PostgreSQL green.
-- [ ] Step 2
+- [x] Step 2: `aggregated_kind` treats Boolean like Integer. PostgreSQL, TimescaleDB, SQLite and
+  ClickHouse aggregate booleans in their many-series read (`read_aggregated_bulk`), which the
+  one-series read calls through `selector::read_aggregated_one`; the value is cast to an integer in
+  the bucketing CTE (SQLite stores 0/1 already, ClickHouse reads from a `toInt64` subquery). DuckDB
+  passes the table to its integer function, BigQuery casts in `value_expression` (unit test only,
+  no live run). Router test `a_boolean_series_is_aggregated_as_zeros_and_ones`, 7 aggregations
+  over 2 buckets, green on SQLite, PostgreSQL, TimescaleDB, ClickHouse and DuckDB. Documented in
+  `docs/DATAMODEL.md`, the OpenAPI description and the CHANGELOG.
+
+Out of scope, in `ideas/boolean-series-in-selectors-and-charts.md`: booleans in aggregated
+selectors and `/api/v1/query`, and in the explorer charts.
+
+## Status
+
+Done on 10 December 2026. Full suites green: SQLite (373 lib + 400 integration), PostgreSQL
+(373 + 400), TimescaleDB (372 + 392), ClickHouse (376 + 402), DuckDB (383 integration). BigQuery
+not run live. `frontend/openapi.json` and the generated client were refreshed for the new
+description of `aggregation`.

@@ -128,14 +128,44 @@ pub enum AggregatedKind {
     Numeric,
 }
 
+impl AggregatedKind {
+    pub fn sensor_type(self) -> SensorType {
+        match self {
+            AggregatedKind::Integer => SensorType::Integer,
+            AggregatedKind::Float => SensorType::Float,
+            AggregatedKind::Numeric => SensorType::Numeric,
+        }
+    }
+}
+
+/// Booleans are aggregated as integers: `true` is 1 and `false` is 0, so `avg` is the share of
+/// the samples that are true, `sum` the number of true samples, `min` and `max` 0 or 1.
 pub fn aggregated_kind(sensor_type: SensorType, aggregation: Aggregation) -> AggregatedKind {
     match (sensor_type, aggregation) {
         (_, Aggregation::Count) => AggregatedKind::Integer,
-        (SensorType::Integer, Aggregation::Avg) => AggregatedKind::Float,
-        (SensorType::Integer, _) => AggregatedKind::Integer,
+        (SensorType::Integer | SensorType::Boolean, Aggregation::Avg) => AggregatedKind::Float,
+        (SensorType::Integer | SensorType::Boolean, _) => AggregatedKind::Integer,
         (SensorType::Numeric, _) => AggregatedKind::Numeric,
         _ => AggregatedKind::Float,
     }
+}
+
+/// The aggregated buckets of one series, with the read of many: for the types that a backend only
+/// aggregates there (booleans).
+pub async fn read_aggregated_one<B: BulkSelectorBackend>(
+    backend: &B,
+    sensor_type: SensorType,
+    key: B::SensorKey,
+    read: &AggregatedRead,
+    limit: usize,
+) -> Result<TypedSamples> {
+    Ok(backend
+        .read_aggregated_samples(sensor_type, &[key], read, limit)
+        .await?
+        .remove(&key)
+        .unwrap_or_else(|| {
+            empty_samples(aggregated_kind(sensor_type, read.aggregation).sensor_type())
+        }))
 }
 
 /// What a backend provides to read the series of a selector in bulk. The reading itself, with

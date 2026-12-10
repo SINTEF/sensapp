@@ -119,6 +119,9 @@ impl TimeScaleDBStorage {
             (SensorType::Integer, Aggregation::Count) => {
                 ("integer_values", "COUNT(value)::bigint".into())
             }
+            (SensorType::Boolean, Aggregation::Count) => {
+                ("boolean_values", "COUNT(value)::bigint".into())
+            }
             (SensorType::Float, Aggregation::Count) => {
                 ("float_values", "COUNT(value)::bigint".into())
             }
@@ -128,6 +131,13 @@ impl TimeScaleDBStorage {
             (SensorType::Integer, Aggregation::Avg) => {
                 ("integer_values", "AVG(value)::double precision".into())
             }
+            (SensorType::Boolean, Aggregation::Avg) => {
+                ("boolean_values", "AVG(value)::double precision".into())
+            }
+            (SensorType::Boolean, aggregation) => (
+                "boolean_values",
+                timescaledb_integer_expression(aggregation).into(),
+            ),
             (SensorType::Integer, aggregation) => (
                 "integer_values",
                 timescaledb_integer_expression(aggregation).into(),
@@ -140,7 +150,7 @@ impl TimeScaleDBStorage {
                 "numeric_values",
                 timescaledb_numeric_expression(aggregation).into(),
             ),
-            (other, _) => anyhow::bail!("{other} is not a numeric type"),
+            (other, _) => anyhow::bail!("{other} cannot be aggregated"),
         };
         // The fragments are static and the table comes from the match above; the ids, the window,
         // the step and the limit are bound.

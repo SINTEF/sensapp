@@ -802,6 +802,23 @@ impl StorageInstance for PostgresStorage {
                         )
                         .await?
                     }
+                    SensorType::Boolean => {
+                        let read = crate::storage::selector::AggregatedRead {
+                            start_us: start_time_us,
+                            end_us: end_time_us,
+                            step_ms,
+                            aggregation,
+                        };
+                        let limit = options.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
+                        crate::storage::selector::read_aggregated_one(
+                            self,
+                            SensorType::Boolean,
+                            sensor_id,
+                            &read,
+                            limit,
+                        )
+                        .await?
+                    }
                     _ => {
                         let raw = self
                             .query_sensor_data(

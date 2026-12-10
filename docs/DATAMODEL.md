@@ -222,6 +222,21 @@ The Arrow export writes Numeric values as a `Decimal128` with 18 digits after th
 value of the export has more than 20 digits before the point, the scale is 38 minus those digits instead,
 at least 9, so that every value fits.
 
+## Aggregating Boolean values
+
+Boolean series are aggregated as integers, `true` being 1 and `false` 0, in the database like the
+numeric series:
+
+- `avg` is the share of the samples of the bucket that are true, a Float between 0 and 1. It is a share of
+  samples, not of time: a series written only when it changes gives each change the same weight, however
+  long it lasted.
+- `sum` is the number of true samples, `count` the number of samples, both Integers.
+- `min` is 0 when the bucket holds a false sample, `max` is 1 when it holds a true one; `first` and `last`
+  are the first and last samples as 0 or 1.
+
+The other types (String, Location, JSON, Blob) cannot be aggregated or simplified: such a request is refused
+with `400`.
+
 ## Non-finite floats
 
 - **The infinities are values.** `+Inf` and `-Inf` are stored and read back on every backend (RRDcached

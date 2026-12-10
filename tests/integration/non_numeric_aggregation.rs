@@ -1,6 +1,7 @@
-//! Aggregating the series that are not numbers. A string series cannot be aggregated or
-//! simplified: the client is told so with a 400, not an anonymous 500. These tests run on the
-//! backend selected by `TEST_DATABASE_URL`, through the real router.
+//! Aggregating the series that are not numbers. A boolean series is aggregated as integers, `true`
+//! being 1 and `false` 0. A string series cannot be aggregated or simplified: the client is told
+//! so with a 400, not an anonymous 500. These tests run on the backend selected by
+//! `TEST_DATABASE_URL`, through the real router.
 
 use crate::common::{DatabaseType, TestDb};
 use anyhow::Result;
@@ -14,6 +15,7 @@ use sensapp::http::metrics::HttpMetrics;
 use sensapp::http::server::{RouterSettings, build_router};
 use sensapp::http::state::HttpServerState;
 use sensapp::storage::StorageInstance;
+use serde_json::Value;
 use serial_test::serial;
 use std::sync::Arc;
 use std::time::Duration;
@@ -138,5 +140,65 @@ async fn a_string_series_cannot_be_aggregated_or_simplified() -> Result<()> {
     let (status, body) = get(&app, &format!("/series/{uuid}?format=jsonl")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body.lines().count(), 2, "{body}");
+    Ok(())
+}
+
+#[tokio::test]
+#[serial]
+async fn a_boolean_series_is_aggregated_as_zeros_and_ones() -> Result<()> {
+    ensure_config();
+    let test_db = TestDb::new().await?;
+    // RRDcached only stores numbers
+    if test_db.db_type == DatabaseType::RRDcached {
+        return Ok(());
+    }
+    let storage = test_db.storage();
+    // Two buckets of an hour: true, false, true, true, then false alone
+    let values = [
+        (0.0, true),
+        (1.0, false),
+        (2.0, true),
+        (3.0, true),
+        (3600.0, false),
+    ];
+    let uuid = write(
+        &storage,
+        SensorType::Boolean,
+        TypedSamples::Boolean(
+            values
+                .iter()
+                .map(|&(seconds, value)| Sample {
+                    datetime: at(seconds),
+                    value,
+                })
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+    )
+    .await?;
+    let app = app(storage);
+    let start = "2024-01-01T00:00:00Z";
+
+    for (aggregation, expected) in [
+        ("avg", [Value::from(0.75), Value::from(0.0)]),
+        ("sum", [Value::from(3), Value::from(0)]),
+        ("count", [Value::from(4), Value::from(1)]),
+        ("min", [Value::from(0), Value::from(0)]),
+        ("max", [Value::from(1), Value::from(0)]),
+        ("first", [Value::from(1), Value::from(0)]),
+        ("last", [Value::from(1), Value::from(0)]),
+    ] {
+        let (status, body) = get(
+            &app,
+            &format!("/series/{uuid}?format=jsonl&start={start}&step=1h&aggregation={aggregation}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{aggregation}: {body}");
+        let values: Vec<Value> = body
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["value"].clone())
+            .collect();
+        assert_eq!(values, expected, "{aggregation}: {body}");
+    }
     Ok(())
 }

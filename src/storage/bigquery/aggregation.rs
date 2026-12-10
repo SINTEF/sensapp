@@ -7,7 +7,7 @@ use super::client::{int_array_param, int_param};
 use super::reads::{read_sample, sample_table, window};
 use crate::datamodel::{SensorType, TypedSamples};
 use crate::storage::Aggregation;
-use crate::storage::selector::{AggregatedKind, AggregatedRead, aggregated_kind, empty_samples};
+use crate::storage::selector::{AggregatedRead, aggregated_kind, empty_samples};
 use anyhow::{Context, Result, bail};
 use gcp_bigquery_client::model::query_parameter::QueryParameter;
 use std::collections::HashMap;
@@ -17,15 +17,24 @@ use std::collections::HashMap;
 ///
 /// `AVG` is BigQuery's own: it is faster than a sum over a count, and floating point averages differ
 /// from the exact one in the last bits (`-5.5e-17` for integers that average to 0).
-fn value_expression(aggregation: Aggregation) -> &'static str {
+///
+/// Booleans are aggregated as integers, 1 for true.
+fn value_expression(sensor_type: SensorType, aggregation: Aggregation) -> String {
+    let value = if sensor_type == SensorType::Boolean {
+        "CAST(value AS INT64)"
+    } else {
+        "value"
+    };
     match aggregation {
-        Aggregation::Avg => "AVG(value)",
-        Aggregation::Min => "MIN(value)",
-        Aggregation::Max => "MAX(value)",
-        Aggregation::Sum => "SUM(value)",
-        Aggregation::Count => "COUNT(*)",
-        Aggregation::First => "ANY_VALUE(value HAVING MIN timestamp)",
-        Aggregation::Last | Aggregation::Latest => "ANY_VALUE(value HAVING MAX timestamp)",
+        Aggregation::Avg => format!("AVG({value})"),
+        Aggregation::Min => format!("MIN({value})"),
+        Aggregation::Max => format!("MAX({value})"),
+        Aggregation::Sum => format!("SUM({value})"),
+        Aggregation::Count => "COUNT(*)".to_string(),
+        Aggregation::First => format!("ANY_VALUE({value} HAVING MIN timestamp)"),
+        Aggregation::Last | Aggregation::Latest => {
+            format!("ANY_VALUE({value} HAVING MAX timestamp)")
+        }
     }
 }
 
@@ -34,16 +43,9 @@ fn value_expression(aggregation: Aggregation) -> &'static str {
 const BUCKET_EXPRESSION: &str = "@origin + (DIV(UNIX_MICROS(timestamp) - @origin, @step) \
      - IF(MOD(UNIX_MICROS(timestamp) - @origin, @step) < 0, 1, 0)) * @step";
 
-pub fn kind_type(kind: AggregatedKind) -> SensorType {
-    match kind {
-        AggregatedKind::Integer => SensorType::Integer,
-        AggregatedKind::Float => SensorType::Float,
-        AggregatedKind::Numeric => SensorType::Numeric,
-    }
-}
-
-/// The statement that aggregates the series of `@ids` (a numeric type), and its parameters other
-/// than the ids: one row `sensor_id, bucket_us, value` per series and bucket, at most `limit`.
+/// The statement that aggregates the series of `@ids` (a numeric or boolean type), and its
+/// parameters other than the ids: one row `sensor_id, bucket_us, value` per series and bucket, at
+/// most `limit`.
 pub fn aggregated_sql(
     table: &str,
     sensor_type: SensorType,
@@ -52,9 +54,9 @@ pub fn aggregated_sql(
 ) -> Result<(String, Vec<QueryParameter>)> {
     if !matches!(
         sensor_type,
-        SensorType::Integer | SensorType::Numeric | SensorType::Float
+        SensorType::Integer | SensorType::Numeric | SensorType::Float | SensorType::Boolean
     ) {
-        bail!("{sensor_type} is not a numeric type");
+        bail!("{sensor_type} cannot be aggregated");
     }
     let step_us = read
         .step_ms
@@ -75,7 +77,7 @@ pub fn aggregated_sql(
         "SELECT sensor_id, {stamp} AS bucket_us, {} AS value FROM {table} \
          WHERE sensor_id IN UNNEST(@ids){conditions} \
          GROUP BY sensor_id, {group_by} ORDER BY sensor_id, bucket_us LIMIT {}",
-        value_expression(read.aggregation),
+        value_expression(sensor_type, read.aggregation),
         limit.min(super::reads::MAX_LIMIT),
     );
     Ok((sql, params))
@@ -97,7 +99,7 @@ impl BigQueryStorage {
             limit,
         )?;
         params.push(int_array_param("ids", ids));
-        let kind = kind_type(aggregated_kind(sensor_type, read.aggregation));
+        let kind = aggregated_kind(sensor_type, read.aggregation).sensor_type();
 
         let rows = self
             .query_rows("aggregate samples", sql, params, |row| {
@@ -227,12 +229,36 @@ mod tests {
             (Aggregation::Last, "HAVING MAX timestamp"),
             (Aggregation::Latest, "HAVING MAX timestamp"),
         ] {
-            assert!(value_expression(aggregation).contains(expected));
+            assert!(value_expression(SensorType::Float, aggregation).contains(expected));
         }
     }
 
     #[test]
-    fn only_numeric_series_are_aggregated() {
+    fn booleans_are_aggregated_as_integers() {
+        let (sql, _) = aggregated_sql(
+            "`t`",
+            SensorType::Boolean,
+            &read(Aggregation::Avg, None, None),
+            10,
+        )
+        .unwrap();
+        assert!(sql.contains("AVG(CAST(value AS INT64)) AS value"), "{sql}");
+        assert!(
+            value_expression(SensorType::Boolean, Aggregation::Last)
+                .contains("ANY_VALUE(CAST(value AS INT64) HAVING MAX timestamp)")
+        );
+        assert_eq!(
+            aggregated_kind(SensorType::Boolean, Aggregation::Avg).sensor_type(),
+            SensorType::Float
+        );
+        assert_eq!(
+            aggregated_kind(SensorType::Boolean, Aggregation::Max).sensor_type(),
+            SensorType::Integer
+        );
+    }
+
+    #[test]
+    fn only_numeric_and_boolean_series_are_aggregated() {
         assert!(
             aggregated_sql(
                 "`t`",
@@ -252,15 +278,15 @@ mod tests {
     #[test]
     fn the_type_of_the_buckets_follows_the_shared_rule() {
         assert_eq!(
-            kind_type(aggregated_kind(SensorType::Integer, Aggregation::Avg)),
+            aggregated_kind(SensorType::Integer, Aggregation::Avg).sensor_type(),
             SensorType::Float
         );
         assert_eq!(
-            kind_type(aggregated_kind(SensorType::Float, Aggregation::Count)),
+            aggregated_kind(SensorType::Float, Aggregation::Count).sensor_type(),
             SensorType::Integer
         );
         assert_eq!(
-            kind_type(aggregated_kind(SensorType::Numeric, Aggregation::Sum)),
+            aggregated_kind(SensorType::Numeric, Aggregation::Sum).sensor_type(),
             SensorType::Numeric
         );
     }

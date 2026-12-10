@@ -121,11 +121,13 @@ impl SqliteStorage {
         use crate::storage::Aggregation;
         use crate::storage::selector::{AggregatedKind, aggregated_kind};
 
+        // Booleans are stored as 0 and 1, and aggregated as integers
         let table = match sensor_type {
             SensorType::Integer => "integer_values",
             SensorType::Numeric => "numeric_values",
             SensorType::Float => "float_values",
-            other => anyhow::bail!("{other} is not a numeric type"),
+            SensorType::Boolean => "boolean_values",
+            other => anyhow::bail!("{other} cannot be aggregated"),
         };
         let kind = aggregated_kind(sensor_type, read.aggregation);
         // Numeric values are stored as text and read back as text
@@ -206,8 +208,10 @@ impl SqliteStorage {
             aggregation => {
                 let expression = match (sensor_type, aggregation) {
                     (_, Aggregation::Count) => "COUNT(*)".to_string(),
-                    (SensorType::Integer, Aggregation::Avg) => "AVG(value)".to_string(),
-                    (SensorType::Integer, aggregation) => {
+                    (SensorType::Integer | SensorType::Boolean, Aggregation::Avg) => {
+                        "AVG(value)".to_string()
+                    }
+                    (SensorType::Integer | SensorType::Boolean, aggregation) => {
                         sqlite_integer_expression(aggregation).to_string()
                     }
                     (SensorType::Float, aggregation) => {

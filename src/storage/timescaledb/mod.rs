@@ -645,6 +645,12 @@ pub(super) fn timescaledb_bucketed_cte_for(table_name: &'static str, many_sensor
     } else {
         ("", "sensor_id = $1")
     };
+    // Booleans are aggregated as integers, 1 for true
+    let value = if table_name == "boolean_values" {
+        "value::integer::bigint AS value"
+    } else {
+        "value"
+    };
     // Callers pass fixed sensor-type table names, never request text.
     format!(
         r#"
@@ -657,7 +663,7 @@ pub(super) fn timescaledb_bucketed_cte_for(table_name: &'static str, many_sensor
                     to_timestamp($5::double precision / 1000000.0)
                 ) AS bucket_time,
                 time,
-                value
+                {value}
             FROM {table_name}
             WHERE {sensor_filter}
               AND ($2::TIMESTAMPTZ IS NULL OR time >= $2)
@@ -1304,6 +1310,23 @@ impl StorageInstance for TimeScaleDBStorage {
                             origin_us,
                             aggregation,
                             options.limit,
+                        )
+                        .await?
+                    }
+                    SensorType::Boolean => {
+                        let read = crate::storage::selector::AggregatedRead {
+                            start_us: start_time_us,
+                            end_us: end_time_us,
+                            step_ms,
+                            aggregation,
+                        };
+                        let limit = options.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
+                        crate::storage::selector::read_aggregated_one(
+                            self,
+                            SensorType::Boolean,
+                            sensor_id,
+                            &read,
+                            limit,
                         )
                         .await?
                     }

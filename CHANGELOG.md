@@ -3,6 +3,19 @@
 SensApp is pre-production: breaking changes happen between minor versions and are listed first.
 Releases are published from a `vX.Y.Z` tag, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+### Added
+
+- **Boolean series can be aggregated.** `true` counts as 1 and `false` as 0, in the database on every backend:
+  `avg` is the share of true samples in the bucket, `sum` the number of true samples, `min`, `max`, `first`
+  and `last` are 0 or 1. See [docs/DATAMODEL.md](docs/DATAMODEL.md).
+
+### Fixed
+
+- Aggregating or simplifying a series whose type does not support it (a string series) answers `400` with the
+  reason, instead of an anonymous `500`. Booleans answered `500` to every aggregation before.
+
 ## 0.5.1
 
 Label-based queries over any window, a more complete Python SDK, and refreshed dependencies. No breaking change.
