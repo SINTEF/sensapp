@@ -3,7 +3,9 @@
 SensApp is pre-production: breaking changes happen between minor versions and are listed first.
 Releases are published from a `vX.Y.Z` tag, see [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased
+## 0.5.2
+
+Boolean series can be aggregated, and an unsupported aggregation is a `400`. No breaking change.
 
 ### Added
 
