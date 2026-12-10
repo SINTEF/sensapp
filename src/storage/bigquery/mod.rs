@@ -457,7 +457,11 @@ impl StorageInstance for BigQueryStorage {
             sensor.sensor_type,
             SensorType::Integer | SensorType::Numeric | SensorType::Float
         ) {
-            anyhow::bail!("aggregation is only supported for numeric series");
+            return Err(crate::storage::common::UnsupportedForSensorType {
+                operation: "aggregation",
+                sensor_type: sensor.sensor_type,
+            }
+            .into());
         }
         let micros = |time: &SensAppDateTime| crate::storage::common::datetime_to_micros(time);
         let read = AggregatedRead {

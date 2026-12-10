@@ -190,6 +190,13 @@ impl From<anyhow::Error> for AppError {
         if err.is::<crate::storage::common::SimplifyBudgetExceeded>() {
             return Self::BadRequest(err);
         }
+        // Aggregating or simplifying a series of a type that cannot be (a string series)
+        if err
+            .chain()
+            .any(|cause| cause.is::<crate::storage::common::UnsupportedForSensorType>())
+        {
+            return Self::BadRequest(err);
+        }
         match err.downcast::<StorageError>() {
             Ok(storage_error) => Self::Storage(storage_error),
             Err(err) => Self::InternalServerError(err),
