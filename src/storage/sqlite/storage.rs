@@ -691,20 +691,12 @@ impl StorageInstance for SqliteStorage {
                         )
                         .await?
                     }
-                    _ => {
-                        let raw = self
-                            .query_sensor_data(
-                                sensor_uuid,
-                                options.start_time,
-                                options.end_time,
-                                options.limit,
-                            )
-                            .await?;
-                        return raw
-                            .map(|sensor_data| {
-                                crate::storage::common::apply_query_options(sensor_data, options)
-                            })
-                            .transpose();
+                    // Refused before reading the samples
+                    other => {
+                        return Err(
+                            crate::storage::common::UnsupportedForSensorType::aggregation(other)
+                                .into(),
+                        );
                     }
                 };
 

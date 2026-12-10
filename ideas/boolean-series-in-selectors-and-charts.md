@@ -17,6 +17,6 @@ Open question: should a selector that mixes integers and booleans be summed toge
 
 ## Explorer charts and downloads
 
-The frontend reads boolean series raw (`snippets.ts`, `DownloadDialog.tsx`, `docs/FRONTEND.md`), drawn as
-0/1 steps. Over a long window, an `avg` per step (the share of true samples) would be lighter and readable as
+The frontend reads boolean series raw (`snippets.ts`, `DownloadDialog.tsx`, the Colors section of
+`docs/FRONTEND.md`), drawn as 0/1 steps. Over a long window, an `avg` per step (the share of true samples) would be lighter and readable as
 a duty cycle, but it is no longer an on/off line. To decide with the user before changing it.

@@ -200,5 +200,40 @@ async fn a_boolean_series_is_aggregated_as_zeros_and_ones() -> Result<()> {
             .collect();
         assert_eq!(values, expected, "{aggregation}: {body}");
     }
+
+    let read = |query: &str| {
+        let app = app.clone();
+        let path = format!("/series/{uuid}?format=jsonl&step=1h&aggregation=avg{query}");
+        async move {
+            let (status, body) = get(&app, &path).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {body}");
+            body.lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap()["value"].clone())
+                .collect::<Vec<Value>>()
+        }
+    };
+    // Without a start, the buckets start at 0: on the hour, as the samples
+    assert_eq!(read("").await, [Value::from(0.75), Value::from(0.0)]);
+    // The limit counts buckets, not samples
+    assert_eq!(
+        read(&format!("&start={start}&limit=1")).await,
+        [Value::from(0.75)]
+    );
+    // The buckets are Floats, so they can be simplified
+    assert_eq!(
+        read("&simplify=true&simplify_tolerance=0.1").await,
+        [Value::from(0.75), Value::from(0.0)]
+    );
+    // A raw boolean series cannot
+    let (status, body) = get(
+        &app,
+        &format!("/series/{uuid}?simplify=true&simplify_tolerance=0.1"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body.contains("simplify is not supported for Boolean series"),
+        "{body}"
+    );
     Ok(())
 }

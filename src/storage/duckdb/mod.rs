@@ -879,7 +879,13 @@ impl StorageInstance for DuckDBStorage {
                         aggregation,
                         options.limit,
                     )?,
-                    _ => return Ok(None),
+                    // Refused before reading the samples
+                    other => {
+                        return Err(
+                            crate::storage::common::UnsupportedForSensorType::aggregation(other)
+                                .into(),
+                        );
+                    }
                 };
 
                 sensor.sensor_type = match &samples {

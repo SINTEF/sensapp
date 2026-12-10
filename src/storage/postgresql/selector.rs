@@ -133,7 +133,7 @@ impl PostgresStorage {
             (SensorType::Numeric, aggregation) => {
                 ("numeric_values", numeric_aggregate_expression(aggregation))
             }
-            (other, _) => anyhow::bail!("{other} is not a numeric type"),
+            (other, _) => anyhow::bail!("{other} cannot be aggregated"),
         };
         // The fragments are static, the table comes from the match above; the ids, the window,
         // the step and the limit are bound.

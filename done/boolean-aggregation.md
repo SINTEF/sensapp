@@ -46,3 +46,18 @@ Done on 10 December 2026. Full suites green: SQLite (373 lib + 400 integration),
 (373 + 400), TimescaleDB (372 + 392), ClickHouse (376 + 402), DuckDB (383 integration). BigQuery
 not run live. `frontend/openapi.json` and the generated client were refreshed for the new
 description of `aggregation`.
+
+## Review corrections
+
+From a second review on 10 December 2026 (BigQuery live run left out, as decided):
+
+- An aggregation of a type that cannot be aggregated is refused before the samples are read, on
+  PostgreSQL, TimescaleDB, SQLite, ClickHouse and DuckDB (DuckDB fell through to a raw read).
+- The cross-series error names the series again (`series` field), and its last plain `anyhow`
+  error is typed too. PostgreSQL's aggregated read says "cannot be aggregated" in every arm.
+- Docs: `FRONTEND.md` no longer says the server cannot aggregate booleans; `DATAMODEL.md` says that
+  a raw boolean series cannot be simplified, an aggregated one can.
+- Tests: the boolean router test also covers a read without `start`, a `limit` of one bucket,
+  `simplify` on aggregated buckets and the 400 on a raw boolean series; a unit test checks the
+  message with a series name and the 400 under a `.context(...)`. SQLite and PostgreSQL full suites
+  green, the new tests green on TimescaleDB, ClickHouse and DuckDB.

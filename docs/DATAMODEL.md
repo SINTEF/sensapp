@@ -234,8 +234,9 @@ numeric series:
 - `min` is 0 when the bucket holds a false sample, `max` is 1 when it holds a true one; `first` and `last`
   are the first and last samples as 0 or 1.
 
-The other types (String, Location, JSON, Blob) cannot be aggregated or simplified: such a request is refused
-with `400`.
+The other types (String, Location, JSON, Blob) cannot be aggregated: such a request is refused with `400`.
+`simplify` needs numbers too: a raw Boolean series cannot be simplified (`400`), an aggregated one can, since
+its buckets are Integers or Floats.
 
 ## Non-finite floats
 

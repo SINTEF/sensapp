@@ -250,6 +250,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_operation_the_type_does_not_support_is_a_bad_request() {
+        use crate::datamodel::SensorType;
+        use crate::storage::common::UnsupportedForSensorType;
+
+        let error = UnsupportedForSensorType {
+            operation: "aggregation across series",
+            sensor_type: SensorType::String,
+            series: Some("door".to_string()),
+        };
+        assert_eq!(
+            error.to_string(),
+            "aggregation across series is not supported for String series ('door' is one)"
+        );
+        // Still a 400 under the context a backend may add
+        let wrapped = anyhow::Error::new(error).context("reading the selector");
+        assert_eq!(status_of(wrapped).await, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn test_internal_server_error_preserves_storage_error_category() {
         let response = AppError::internal_server_error(anyhow::Error::new(
             StorageError::Unavailable("connection refused".to_string()),
