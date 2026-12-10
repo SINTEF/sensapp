@@ -61,3 +61,9 @@ From a second review on 10 December 2026 (BigQuery live run left out, as decided
   `simplify` on aggregated buckets and the 400 on a raw boolean series; a unit test checks the
   message with a series name and the 400 under a `.context(...)`. SQLite and PostgreSQL full suites
   green, the new tests green on TimescaleDB, ClickHouse and DuckDB.
+
+## Release
+
+Shipped in 0.5.2 (PR 69, tag v0.5.2, 10 December 2026). Smoke-tested from the published artifacts: image
+`ghcr.io/sintef/sensapp:0.5.2` on SQLite (publish a boolean series, avg/sum/max/last over 2 buckets give the
+expected 0.5/1/1/0 and 1/2/1/1, a string series answers 400) and chart 0.3.2 (appVersion and image tag 0.5.2).
