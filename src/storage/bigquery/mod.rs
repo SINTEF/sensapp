@@ -428,8 +428,8 @@ impl StorageInstance for BigQueryStorage {
         Ok(Some(SensorData::new(sensor, samples)))
     }
 
-    /// Aggregations run in BigQuery for the numeric series; the `limit` counts the buckets. The
-    /// other types have no aggregation, as on the other backends.
+    /// Aggregations run in BigQuery for the numeric and boolean series; the `limit` counts the
+    /// buckets. The other types have no aggregation, as on the other backends.
     async fn query_sensor_data_advanced(
         &self,
         sensor_uuid: &str,
@@ -455,9 +455,12 @@ impl StorageInstance for BigQueryStorage {
         };
         if !matches!(
             sensor.sensor_type,
-            SensorType::Integer | SensorType::Numeric | SensorType::Float
+            SensorType::Integer | SensorType::Numeric | SensorType::Float | SensorType::Boolean
         ) {
-            anyhow::bail!("aggregation is only supported for numeric series");
+            return Err(
+                crate::storage::common::UnsupportedForSensorType::aggregation(sensor.sensor_type)
+                    .into(),
+            );
         }
         let micros = |time: &SensAppDateTime| crate::storage::common::datetime_to_micros(time);
         let read = AggregatedRead {
@@ -467,7 +470,7 @@ impl StorageInstance for BigQueryStorage {
             aggregation,
         };
         let limit = options.limit.unwrap_or(DEFAULT_QUERY_LIMIT);
-        let kind = aggregation::kind_type(aggregated_kind(sensor.sensor_type, aggregation));
+        let kind = aggregated_kind(sensor.sensor_type, aggregation).sensor_type();
         let samples = self
             .query_aggregated_of_many(sensor.sensor_type, &[id], &read, limit)
             .await?

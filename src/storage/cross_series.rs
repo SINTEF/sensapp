@@ -188,11 +188,13 @@ pub fn aggregate_across_series(
             TypedSamples::Numeric(samples) => {
                 add_samples(group, samples, query, |v| v.to_f64())?;
             }
-            _ => {
-                return Err(anyhow!(
-                    "aggregation across series is only supported for numeric series, '{}' is not numeric",
-                    data.sensor.name
-                ));
+            other => {
+                return Err(crate::storage::common::UnsupportedForSensorType {
+                    operation: "aggregation across series",
+                    sensor_type: other.sensor_type(),
+                    series: Some(data.sensor.name.clone()),
+                }
+                .into());
             }
         }
     }
@@ -263,7 +265,12 @@ fn numeric_values(samples: &TypedSamples) -> Result<Vec<(i64, f64)>> {
         TypedSamples::Float(samples) => collect(samples, |v| Some(*v)),
         TypedSamples::Integer(samples) => collect(samples, |v| Some(*v as f64)),
         TypedSamples::Numeric(samples) => collect(samples, |v| v.to_f64()),
-        _ => Err(anyhow!("aggregation across series needs numeric series")),
+        other => Err(crate::storage::common::UnsupportedForSensorType {
+            operation: "aggregation across series",
+            sensor_type: other.sensor_type(),
+            series: None,
+        }
+        .into()),
     }
 }
 

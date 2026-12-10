@@ -32,7 +32,7 @@ through the SDK are always one bucket for the whole window.
   TimescaleDB, ClickHouse, DuckDB.
 - [x] Python SDK: `query(start=, end=, step=)`, mocked and live tests (8 live tests pass against SQLite).
 - [x] Versions 0.5.1 (chart 0.3.1), changelog.
-- [ ] CI green on the PR, user merges, tag and GitHub release.
+- [x] CI green on PR 66, merged, v0.5.1 tagged and released; image and chart 0.3.1 smoke-tested (publish, windowed query, /ui/).
 
 ## Left out
 

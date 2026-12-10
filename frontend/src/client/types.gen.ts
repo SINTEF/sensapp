@@ -660,7 +660,7 @@ export type GetSeriesDataData = {
          */
         step?: string;
         /**
-         * Aggregation function: avg, min, max, sum, count, first, last
+         * Aggregation function: avg, min, max, sum, count, first, last. Numeric and boolean series only; booleans are aggregated as 0 and 1, so avg is the share of true samples. Other types answer HTTP 400
          */
         aggregation?: string;
         /**

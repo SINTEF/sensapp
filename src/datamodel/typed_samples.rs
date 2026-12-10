@@ -198,6 +198,19 @@ impl TypedSamples {
         })
     }
 
+    pub fn sensor_type(&self) -> SensorType {
+        match self {
+            TypedSamples::Integer(_) => SensorType::Integer,
+            TypedSamples::Numeric(_) => SensorType::Numeric,
+            TypedSamples::Float(_) => SensorType::Float,
+            TypedSamples::String(_) => SensorType::String,
+            TypedSamples::Boolean(_) => SensorType::Boolean,
+            TypedSamples::Location(_) => SensorType::Location,
+            TypedSamples::Blob(_) => SensorType::Blob,
+            TypedSamples::Json(_) => SensorType::Json,
+        }
+    }
+
     fn type_name(&self) -> &'static str {
         match self {
             TypedSamples::Integer(_) => "Integer",

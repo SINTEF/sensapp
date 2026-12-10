@@ -165,12 +165,15 @@ impl ClickHouseStorage {
             SensorType::Integer => "integer_values",
             SensorType::Numeric => "numeric_values",
             SensorType::Float => "float_values",
-            other => anyhow::bail!("{other} is not a numeric type"),
+            SensorType::Boolean => "boolean_values",
+            other => anyhow::bail!("{other} cannot be aggregated"),
         };
         let expression = match (sensor_type, read.aggregation) {
             (_, Aggregation::Count) => "toInt64(count())",
-            (SensorType::Integer, Aggregation::Avg) => "avg(value)",
-            (SensorType::Integer, aggregation) => clickhouse_integer_expression(aggregation),
+            (SensorType::Integer | SensorType::Boolean, Aggregation::Avg) => "avg(value)",
+            (SensorType::Integer | SensorType::Boolean, aggregation) => {
+                clickhouse_integer_expression(aggregation)
+            }
             (SensorType::Float, aggregation) => clickhouse_float_expression(aggregation),
             (_, aggregation) => clickhouse_numeric_expression(aggregation),
         };
@@ -190,9 +193,19 @@ impl ClickHouseStorage {
         let bucket_expr = Self::aggregated_bucket_select(&bucket_query);
         let group_by = Self::aggregated_group_by(&bucket_query);
         let where_clause = clickhouse_time_where(read.start_us, read.end_us);
+        let filter = format!("sensor_id IN {{ids:Array(UInt64)}}{where_clause}");
+        // Booleans are aggregated as integers, 1 for true: `min` and `max` of a `Bool` are a `Bool`
+        let source = if sensor_type == SensorType::Boolean {
+            format!(
+                "(SELECT sensor_id, timestamp_us, toInt64(value) AS value \
+                 FROM {table} WHERE {filter})"
+            )
+        } else {
+            format!("{table} WHERE {filter}")
+        };
         let sql = format!(
             "SELECT sensor_id, {bucket_expr} AS bucket_us, {expression} AS value \
-             FROM {table} WHERE sensor_id IN {{ids:Array(UInt64)}}{where_clause} \
+             FROM {source} \
              GROUP BY sensor_id, {group_by} \
              ORDER BY sensor_id ASC, bucket_us ASC LIMIT {limit}"
         );

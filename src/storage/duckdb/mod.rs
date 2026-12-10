@@ -839,6 +839,7 @@ impl StorageInstance for DuckDBStorage {
                 let samples = match sensor.sensor_type {
                     SensorType::Integer => duckdb_query_integer_samples_aggregated(
                         &connection,
+                        "integer_values",
                         sensor_id,
                         start_time_us,
                         end_time_us,
@@ -867,7 +868,24 @@ impl StorageInstance for DuckDBStorage {
                         aggregation,
                         options.limit,
                     )?,
-                    _ => return Ok(None),
+                    SensorType::Boolean => duckdb_query_integer_samples_aggregated(
+                        &connection,
+                        "boolean_values",
+                        sensor_id,
+                        start_time_us,
+                        end_time_us,
+                        step_ms,
+                        origin_us,
+                        aggregation,
+                        options.limit,
+                    )?,
+                    // Refused before reading the samples
+                    other => {
+                        return Err(
+                            crate::storage::common::UnsupportedForSensorType::aggregation(other)
+                                .into(),
+                        );
+                    }
                 };
 
                 sensor.sensor_type = match &samples {
@@ -1307,14 +1325,24 @@ fn duckdb_query_availability_summary(
     })
 }
 
+/// The value of a sample in an aggregation: booleans are aggregated as integers, 1 for true
+fn duckdb_aggregated_value(table_name: &str) -> &'static str {
+    if table_name == "boolean_values" {
+        "CAST(value AS BIGINT)"
+    } else {
+        "value"
+    }
+}
+
 fn duckdb_bucketed_cte(table_name: &str, step_ms: i64) -> String {
+    let value = duckdb_aggregated_value(table_name);
     format!(
         r#"
         WITH bucketed AS (
             SELECT
                 time_bucket(INTERVAL '{step_ms} milliseconds', timestamp_us, make_timestamp(?4)) AS bucket_ts,
                 timestamp_us,
-                value
+                {value} AS value
             FROM {table_name}
             WHERE sensor_id = ?1
               AND (?2 IS NULL OR timestamp_us >= make_timestamp(?2))
@@ -1375,6 +1403,7 @@ fn duckdb_first_last_query(
 #[allow(clippy::too_many_arguments)]
 fn duckdb_query_integer_samples_aggregated(
     connection: &Connection,
+    table: &str,
     sensor_id: i64,
     start_time_us: Option<i64>,
     end_time_us: Option<i64>,
@@ -1389,7 +1418,7 @@ fn duckdb_query_integer_samples_aggregated(
         Aggregation::Avg => {
             let sql = format!(
                 "{} SELECT epoch_us(bucket_ts) AS timestamp_us, AVG(value) AS value {}",
-                duckdb_bucketed_cte("integer_values", step_ms),
+                duckdb_bucketed_cte(table, step_ms),
                 duckdb_group_by_clause()
             );
             let mut statement = connection.prepare(&sql)?;
@@ -1416,7 +1445,7 @@ fn duckdb_query_integer_samples_aggregated(
         Aggregation::Count => {
             let sql = format!(
                 "{} SELECT epoch_us(bucket_ts) AS timestamp_us, COUNT(*) AS value {}",
-                duckdb_bucketed_cte("integer_values", step_ms),
+                duckdb_bucketed_cte(table, step_ms),
                 duckdb_group_by_clause()
             );
             let mut statement = connection.prepare(&sql)?;
@@ -1441,7 +1470,12 @@ fn duckdb_query_integer_samples_aggregated(
             Ok(TypedSamples::Integer(samples))
         }
         Aggregation::First | Aggregation::Last | Aggregation::Latest => {
-            let sql = duckdb_first_last_query("integer_values", step_ms, aggregation, "value");
+            let sql = duckdb_first_last_query(
+                table,
+                step_ms,
+                aggregation,
+                duckdb_aggregated_value(table),
+            );
             let mut statement = connection.prepare(&sql)?;
             let mut rows = statement.query(duckdb::params![
                 sensor_id,
@@ -1472,7 +1506,7 @@ fn duckdb_query_integer_samples_aggregated(
             };
             let sql = format!(
                 "{} SELECT epoch_us(bucket_ts) AS timestamp_us, {} AS value {}",
-                duckdb_bucketed_cte("integer_values", step_ms),
+                duckdb_bucketed_cte(table, step_ms),
                 expression,
                 duckdb_group_by_clause()
             );

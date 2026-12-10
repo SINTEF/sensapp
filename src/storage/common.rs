@@ -378,8 +378,8 @@ fn aggregate_sensor_data(
         TypedSamples::Numeric(samples) => {
             aggregate_numeric_samples(samples.as_slice(), origin_us, step_us, aggregation)?
         }
-        _ => {
-            return Err(anyhow!("aggregation is only supported for numeric series"));
+        other => {
+            return Err(UnsupportedForSensorType::new("aggregation", &other).into());
         }
     };
 
@@ -430,8 +430,8 @@ pub fn simplify_sensor_data(
             )?;
             TypedSamples::Numeric(filter_samples_by_indices(samples, keep_indices))
         }
-        _ => {
-            return Err(anyhow!("simplify is only supported for numeric series"));
+        other => {
+            return Err(UnsupportedForSensorType::new("simplify", &other).into());
         }
     };
 
@@ -453,6 +453,43 @@ fn filter_samples_by_indices<V>(
     }
 
     filtered
+}
+
+/// The client asked for an operation the type of the series does not support, such as
+/// aggregating a string series: a client error, answered 400. `series` names the series when the
+/// request covers many.
+#[derive(Debug, thiserror::Error)]
+#[error("{operation} is not supported for {sensor_type} series{}", named(.series))]
+pub struct UnsupportedForSensorType {
+    pub operation: &'static str,
+    pub sensor_type: SensorType,
+    pub series: Option<String>,
+}
+
+impl UnsupportedForSensorType {
+    pub fn aggregation(sensor_type: SensorType) -> Self {
+        Self {
+            operation: "aggregation",
+            sensor_type,
+            series: None,
+        }
+    }
+
+    fn new(operation: &'static str, samples: &TypedSamples) -> Self {
+        Self {
+            operation,
+            sensor_type: samples.sensor_type(),
+            series: None,
+        }
+    }
+}
+
+/// The series an `UnsupportedForSensorType` names, at the end of its message
+fn named(series: &Option<String>) -> String {
+    series
+        .as_ref()
+        .map(|series| format!(" ('{series}' is one)"))
+        .unwrap_or_default()
 }
 
 /// Most distances a simplification may evaluate. Douglas-Peucker is `n log n` on most series and

@@ -120,19 +120,20 @@ impl PostgresStorage {
 
         let (table, expression) = match (sensor_type, read.aggregation) {
             (_, Aggregation::Count) => (table_of(sensor_type)?, "COUNT(*)::bigint"),
-            (SensorType::Integer, Aggregation::Avg) => {
-                ("integer_values", "AVG(value)::double precision")
+            (SensorType::Integer | SensorType::Boolean, Aggregation::Avg) => {
+                (table_of(sensor_type)?, "AVG(value)::double precision")
             }
-            (SensorType::Integer, aggregation) => {
-                ("integer_values", integer_aggregate_expression(aggregation))
-            }
+            (SensorType::Integer | SensorType::Boolean, aggregation) => (
+                table_of(sensor_type)?,
+                integer_aggregate_expression(aggregation),
+            ),
             (SensorType::Float, aggregation) => {
                 ("float_values", float_aggregate_expression(aggregation))
             }
             (SensorType::Numeric, aggregation) => {
                 ("numeric_values", numeric_aggregate_expression(aggregation))
             }
-            (other, _) => anyhow::bail!("{other} is not a numeric type"),
+            (other, _) => anyhow::bail!("{other} cannot be aggregated"),
         };
         // The fragments are static, the table comes from the match above; the ids, the window,
         // the step and the limit are bound.
@@ -195,6 +196,7 @@ fn table_of(sensor_type: SensorType) -> Result<&'static str> {
         SensorType::Integer => "integer_values",
         SensorType::Numeric => "numeric_values",
         SensorType::Float => "float_values",
-        other => anyhow::bail!("{other} is not a numeric type"),
+        SensorType::Boolean => "boolean_values",
+        other => anyhow::bail!("{other} cannot be aggregated"),
     })
 }

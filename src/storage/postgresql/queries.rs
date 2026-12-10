@@ -646,6 +646,12 @@ pub(super) fn bucketed_cte(table: &str, many_sensors: bool) -> String {
     } else {
         ("", "sensor_id = $1")
     };
+    // Booleans are aggregated as integers, 1 for true
+    let value = if table == "boolean_values" {
+        "value::integer::bigint AS value"
+    } else {
+        "value"
+    };
     format!(
         r#"
     WITH bucketed AS (
@@ -653,7 +659,7 @@ pub(super) fn bucketed_cte(table: &str, many_sensors: bool) -> String {
             {sensor_column}
             timestamp_us - (((timestamp_us - $5::bigint) % ($4::bigint * 1000)) + ($4::bigint * 1000)) % ($4::bigint * 1000) AS bucket_us,
             timestamp_us,
-            value
+            {value}
         FROM {table}
         WHERE {sensor_filter}
         AND timestamp_us >= COALESCE($2::BIGINT, -9223372036854775807)

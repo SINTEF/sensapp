@@ -27,6 +27,7 @@ mod jwt_auth;
 mod latest_under_delete;
 mod long_texts;
 mod non_finite_values;
+mod non_numeric_aggregation;
 mod numeric_values;
 mod parser_edge_cases;
 mod payload_errors;

@@ -190,6 +190,13 @@ impl From<anyhow::Error> for AppError {
         if err.is::<crate::storage::common::SimplifyBudgetExceeded>() {
             return Self::BadRequest(err);
         }
+        // Aggregating or simplifying a series of a type that cannot be (a string series)
+        if err
+            .chain()
+            .any(|cause| cause.is::<crate::storage::common::UnsupportedForSensorType>())
+        {
+            return Self::BadRequest(err);
+        }
         match err.downcast::<StorageError>() {
             Ok(storage_error) => Self::Storage(storage_error),
             Err(err) => Self::InternalServerError(err),
@@ -240,6 +247,25 @@ mod tests {
         AppError::internal_server_error(error)
             .into_response()
             .status()
+    }
+
+    #[tokio::test]
+    async fn an_operation_the_type_does_not_support_is_a_bad_request() {
+        use crate::datamodel::SensorType;
+        use crate::storage::common::UnsupportedForSensorType;
+
+        let error = UnsupportedForSensorType {
+            operation: "aggregation across series",
+            sensor_type: SensorType::String,
+            series: Some("door".to_string()),
+        };
+        assert_eq!(
+            error.to_string(),
+            "aggregation across series is not supported for String series ('door' is one)"
+        );
+        // Still a 400 under the context a backend may add
+        let wrapped = anyhow::Error::new(error).context("reading the selector");
+        assert_eq!(status_of(wrapped).await, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
