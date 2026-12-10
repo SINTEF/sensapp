@@ -458,7 +458,8 @@ fn filter_samples_by_indices<V>(
 /// The client asked for an operation the type of the series does not support, such as
 /// aggregating a string series: a client error, answered 400. `series` names the series when the
 /// request covers many.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{operation} is not supported for {sensor_type} series{}", named(.series))]
 pub struct UnsupportedForSensorType {
     pub operation: &'static str,
     pub sensor_type: SensorType,
@@ -483,21 +484,13 @@ impl UnsupportedForSensorType {
     }
 }
 
-impl std::fmt::Display for UnsupportedForSensorType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} is not supported for {} series",
-            self.operation, self.sensor_type
-        )?;
-        if let Some(series) = &self.series {
-            write!(f, " ('{series}' is one)")?;
-        }
-        Ok(())
-    }
+/// The series an `UnsupportedForSensorType` names, at the end of its message
+fn named(series: &Option<String>) -> String {
+    series
+        .as_ref()
+        .map(|series| format!(" ('{series}' is one)"))
+        .unwrap_or_default()
 }
-
-impl std::error::Error for UnsupportedForSensorType {}
 
 /// Most distances a simplification may evaluate. Douglas-Peucker is `n log n` on most series and
 /// `n^2` on the adversarial ones (a zigzag with decreasing amplitude and a tolerance near 0): 100,000
